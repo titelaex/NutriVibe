@@ -4,3 +4,8 @@ ktor:
   application:
     modules:
       - ro.unitbv.nutrivibe.server.ApplicationKt.module
+
+# ID-ul proiectului Firebase nu este secret (apare in orice token), dar poate fi
+# suprascris cu variabila de mediu FIREBASE_PROJECT_ID.
+firebase:
+  projectId: "$FIREBASE_PROJECT_ID:nutrivibe-81d0c"

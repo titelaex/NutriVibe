@@ -3,6 +3,7 @@ package ro.unitbv.nutrivibe.server
 import io.ktor.server.application.Application
 import ro.unitbv.nutrivibe.server.plugins.configureMonitoring
 import ro.unitbv.nutrivibe.server.plugins.configureRouting
+import ro.unitbv.nutrivibe.server.plugins.configureSecurity
 import ro.unitbv.nutrivibe.server.plugins.configureSerialization
 import ro.unitbv.nutrivibe.server.plugins.configureStatusPages
 
@@ -15,5 +16,6 @@ fun Application.module() {
     configureSerialization()
     configureMonitoring()
     configureStatusPages()
+    configureSecurity()
     configureRouting()
 }
