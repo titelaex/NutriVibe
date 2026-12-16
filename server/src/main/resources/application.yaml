@@ -9,3 +9,7 @@ ktor:
 # suprascris cu variabila de mediu FIREBASE_PROJECT_ID.
 firebase:
   projectId: "$FIREBASE_PROJECT_ID:nutrivibe-81d0c"
+
+# Baza de date H2 intr-un fisier local (server/data). Se poate schimba cu DATABASE_URL.
+database:
+  url: "$DATABASE_URL:jdbc:h2:file:./data/nutrivibe"
