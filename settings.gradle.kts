@@ -24,4 +24,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "NutriVibe"
 include(":app")
+include(":server")
  

@@ -16,3 +16,6 @@ local.properties
 
 # Config Firebase (contine cheia API) - fiecare il descarca din Firebase Console
 google-services.json
+
+# Baza de date H2 locala a serverului
+server/data/
