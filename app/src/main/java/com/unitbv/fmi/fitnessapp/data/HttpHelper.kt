@@ -16,7 +16,7 @@ object HttpHelper {
             connection.requestMethod = "GET"
             connection.connectTimeout = 10000
             connection.readTimeout = 10000
-            connection.setRequestProperty("User-Agent", "NutriVibeApp/1.0 (Android; Contact: titelaex@gmail.com)")
+            connection.setRequestProperty("User-Agent", "NutriVibeApp/1.0 (Android)")
             
             val responseCode = connection.responseCode
             if (responseCode == HttpURLConnection.HTTP_OK) {

@@ -13,3 +13,6 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Config Firebase (contine cheia API) - fiecare il descarca din Firebase Console
+google-services.json
