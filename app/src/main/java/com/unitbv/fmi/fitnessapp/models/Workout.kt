@@ -6,5 +6,6 @@ data class Workout(
     val description: String = "",
     val category: String = "Fitness",
     val durationMin: Int = 15,
-    val difficulty: String = "Usor"
+    val difficulty: String = "Beginner",
+    val completed: Boolean = false
 )

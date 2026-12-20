@@ -1,0 +1,595 @@
+% =====================================================================
+%  Lucrare de cercetare - proiect final DAM (NutriVibe)
+%  Compilare: pdflatex lucrare.tex (de doua ori, pentru referinte)
+%  sau incarcati fisierul pe Overleaf (compilator pdfLaTeX).
+% =====================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[romanian]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{caption}
+\usepackage[hidelinks]{hyperref}
+
+% ---------- stil pentru fragmentele de cod Kotlin ----------
+\definecolor{kwcolor}{RGB}{0,82,147}
+\definecolor{cmcolor}{RGB}{110,110,110}
+\definecolor{strcolor}{RGB}{45,106,79}
+\definecolor{bgcolor}{RGB}{246,248,247}
+\lstdefinelanguage{Kotlin}{
+  keywords={package,import,class,data,object,interface,fun,val,var,return,if,else,when,
+    sealed,private,override,suspend,companion,null,true,false,is,in,by,lazy,abstract,
+    enum,init,try,catch,throw,inline},
+  sensitive=true,
+  morecomment=[l]{//},
+  morecomment=[s]{/*}{*/},
+  morestring=[b]",
+  morekeywords=[2]{@Entity,@Dao,@Query,@Upsert,@Delete,@Transaction,@Serializable,@Database,@PrimaryKey},
+}
+\lstset{
+  language=Kotlin,
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{kwcolor}\bfseries,
+  keywordstyle=[2]\color{strcolor}\bfseries,
+  commentstyle=\color{cmcolor}\itshape,
+  stringstyle=\color{strcolor},
+  backgroundcolor=\color{bgcolor},
+  frame=single, rulecolor=\color{black!15},
+  breaklines=true, showstringspaces=false,
+  columns=fullflexible, keepspaces=true,
+  numbers=left, numberstyle=\tiny\color{cmcolor}, xleftmargin=1.5em,
+  literate={ă}{{\u{a}}}1 {â}{{\^{a}}}1 {î}{{\^{\i}}}1 {ș}{{\c{s}}}1 {ț}{{\c{t}}}1
+           {Ă}{{\u{A}}}1 {Â}{{\^{A}}}1 {Î}{{\^{I}}}1 {Ș}{{\c{S}}}1 {Ț}{{\c{T}}}1,
+}
+\renewcommand{\lstlistingname}{Listing}
+
+\title{\textbf{Arhitectură offline-first pentru aplicații mobile de nutriție:\\
+studiu de caz NutriVibe (Jetpack Compose, Room și Ktor)}}
+\author{
+  % TODO: completati numele
+  Student A \and Student B\\[2pt]
+  \small Facultatea de Matematică și Informatică, Universitatea Transilvania din Brașov\\
+  \small Disciplina \emph{Dezvoltarea Aplicațiilor Mobile}, 2026--2027
+}
+\date{Decembrie 2026}
+
+\begin{document}
+\maketitle
+
+% =====================================================================
+\begin{abstract}
+Aplicațiile mobile de monitorizare a nutriției sunt folosite în contexte în care
+conectivitatea nu este garantată (sală de sport, transport, mod avion), iar
+pierderea unei înregistrări din jurnalul alimentar descurajează utilizatorul.
+Lucrarea prezintă proiectarea și implementarea aplicației \emph{NutriVibe}, un jurnal
+de calorii și macronutrienți dezvoltat nativ în Android cu Jetpack Compose,
+în care baza de date locală Room este sursa unică de adevăr pe dispozitiv, iar
+un serviciu propriu Ktor Server preia logica de business și persistența centrală.
+Descriem trecerea de la o aplicație cu logica direct în componentele de interfață
+la o arhitectură MVVM cu flux unidirecțional al datelor (UDF), un model de
+sincronizare \emph{offline-first} cu marcaj de sincronizare per înregistrare,
+navigație tipizată static și o interfață adaptivă Material~3. Evaluarea, realizată
+prin teste unitare și scenarii de robustețe (rotirea ecranului, pierderea
+conexiunii, date invalide), arată că separarea stării de interfață reduce
+semnificativ clasele de erori întâlnite în varianta inițială.
+\end{abstract}
+
+\noindent\textbf{Cuvinte cheie:} Android, Jetpack Compose, MVVM, flux unidirecțional,
+offline-first, Room, navigație type-safe, Ktor, nutriție.
+
+% =====================================================================
+\section{Introducere}
+
+Monitorizarea aportului caloric este una dintre cele mai frecvente utilizări ale
+aplicațiilor de sănătate. Pentru ca o astfel de aplicație să fie utilă, introducerea
+unei mese trebuie să fie instantanee și sigură: utilizatorul nu ar trebui să aștepte
+răspunsul unui server și nici să piardă datele dacă telefonul nu are semnal.
+
+Punctul de plecare al proiectului a fost o aplicație funcțională, dar cu o arhitectură
+fragilă: logica de business, apelurile de rețea și accesul la baza de date se aflau
+direct în funcțiile \texttt{@Composable}, starea era păstrată cu \texttt{remember}
+(deci se pierdea la rotirea ecranului), persistența locală folosea un
+\texttt{SQLiteOpenHelper} scris manual apelat pe firul principal, iar erorile de
+rețea erau ,,înghițite'' prin returnarea unor liste goale. Navigarea folosea rute
+de tip șir de caractere, iar parola utilizatorului era transmisă ca argument de navigare.
+
+Contribuțiile lucrării sunt:
+\begin{enumerate}
+  \item o arhitectură stratificată (UI -- ViewModel -- Repository -- surse de date)
+        cu injecție manuală a dependențelor, care izolează complet interfața de
+        Firebase, Room și rețea (Secțiunea~\ref{sec:arhitectura});
+  \item un model de sincronizare \emph{offline-first} în care Room este sursa unică
+        de adevăr, iar scrierile sunt confirmate local înainte de a fi trimise
+        serverului (Secțiunea~\ref{sec:room});
+  \item aplicarea fluxului unidirecțional al datelor cu stare imutabilă expusă prin
+        \texttt{StateFlow} și evenimente one-shot prin \texttt{Channel}
+        (Secțiunea~\ref{sec:mvvm});
+  \item navigație tipizată static și gestionarea corectă a stivei de ecrane
+        (Secțiunea~\ref{sec:navigatie});
+  \item un backend propriu Ktor care centralizează calculul necesarului caloric
+        și verifică identitatea utilizatorului (Secțiunea~\ref{sec:server}).
+\end{enumerate}
+
+% =====================================================================
+\section{Context și lucrări înrudite}
+
+\paragraph{Model--View--ViewModel.} Șablonul MVVM, descris inițial pentru platforma
+WPF~\cite{gossman2005}, separă starea de prezentare (ViewModel) de componenta vizuală
+(View). Pe Android, componenta \texttt{ViewModel} din Jetpack are în plus proprietatea
+că supraviețuiește schimbărilor de configurație (de exemplu rotirea ecranului), fiind
+păstrată de \texttt{ViewModelStore} până la distrugerea definitivă a ecranului~\cite{androidarch}.
+
+\paragraph{Flux unidirecțional al datelor.} Arhitecturile de tip Flux~\cite{flux} și
+Elm au popularizat ideea că starea curge într-o singură direcție (de la model spre
+interfață), iar evenimentele în direcția opusă. Ghidul oficial de arhitectură
+Android recomandă aceeași abordare: starea UI este expusă ca flux observabil imutabil,
+iar interfața trimite evenimente către ViewModel~\cite{androidarch}. Compose, fiind
+declarativ, se potrivește natural acestui model: o funcție \texttt{@Composable}
+descrie interfața ca funcție de stare.
+
+\paragraph{Offline-first și local-first.} Kleppmann et al.~\cite{localfirst} argumentează
+că aplicațiile ar trebui să trateze copia locală a datelor ca principală, serverul
+devenind un mecanism de sincronizare și de backup. Ghidul Android pentru aplicații
+offline-first~\cite{androidoffline} formulează același principiu prin conceptul de
+\emph{single source of truth}: interfața citește exclusiv din baza de date locală,
+iar rețeaua doar o actualizează.
+
+\paragraph{Estimarea necesarului energetic.} Pentru calculul metabolismului bazal
+folosim ecuația Mifflin--St~Jeor~\cite{mifflin1990}, validată pe adulți sănătoși și
+considerată mai precisă decât ecuația Harris--Benedict. Necesarul total se obține prin
+înmulțirea cu un factor de activitate fizică (PAL), în linia recomandărilor
+FAO/WHO/UNU~\cite{fao2004}.
+
+% =====================================================================
+\section{Cerințe și metodologie}
+
+Cerințele provin din baremul disciplinei, care evaluează nouă criterii
+(Tabelul~\ref{tab:barem}). Am auditat aplicația inițială pe fiecare criteriu, am
+stabilit un contract API comun între client și server și am împărțit criteriile
+astfel încât fiecare membru al echipei să fie responsabil de criterii întregi.
+
+\begin{table}[h]
+\centering
+\caption{Criteriile de evaluare și modul în care sunt acoperite în NutriVibe.}
+\label{tab:barem}
+\small
+\begin{tabularx}{\textwidth}{@{}lXl@{}}
+\toprule
+\textbf{Criteriu} & \textbf{Soluția din NutriVibe} & \textbf{Secțiune} \\
+\midrule
+UI/UX Material 3        & temă light/dark, culori semantice, layout adaptiv & \ref{sec:ui} \\
+Stabilitate și erori    & validare pe câmp, Snackbar, mod offline, fără \texttt{!!} & \ref{sec:stabilitate} \\
+MVVM / UDF              & ViewModel + \texttt{StateFlow<UiState>} + \texttt{Channel} & \ref{sec:mvvm} \\
+Navigație type-safe     & rute \texttt{@Serializable}, \texttt{popUpTo}, \texttt{launchSingleTop} & \ref{sec:navigatie} \\
+Persistență locală      & Room, DAO cu \texttt{Flow}, CRUD complet & \ref{sec:room} \\
+Backend Ktor            & server propriu, rute REST, calcul macro-uri & \ref{sec:server} \\
+Autentificare BaaS      & Firebase Authentication, token verificat pe server & \ref{sec:server} \\
+Client REST             & client HTTP asincron cu serializare JSON & \ref{sec:server} \\
+Funcționalitate avansată& scanare cod de bare (CameraX + ML Kit) & \ref{sec:viitor} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% =====================================================================
+\section{Arhitectura sistemului}
+\label{sec:arhitectura}
+
+Sistemul are trei componente: aplicația Android, serviciul Ktor și Firebase
+Authentication (Figura~\ref{fig:arhitectura}). În aplicație, fiecare strat cunoaște
+doar stratul imediat inferior, prin interfețe.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=3pt, minimum width=3.1cm, minimum height=0.9cm,
+              align=center, font=\small, fill=white},
+  arr/.style={-{Stealth[length=2.2mm]}, thick},
+  node distance=0.55cm and 0.8cm]
+  \node[box, fill=green!8] (ui) {UI (Compose)\\\scriptsize Screen pasiv};
+  \node[box, fill=green!8, below=of ui] (vm) {ViewModel\\\scriptsize \texttt{StateFlow<UiState>}};
+  \node[box, fill=green!8, below=of vm] (repo) {Repository\\\scriptsize offline-first};
+  \node[box, fill=blue!6, below left=0.7cm and -0.6cm of repo] (room) {Room\\\scriptsize sursa de adevăr};
+  \node[box, fill=blue!6, below right=0.7cm and -0.6cm of repo] (remote) {Sursă remote\\\scriptsize client REST};
+  \node[box, fill=orange!10, right=2.2cm of remote] (ktor) {Ktor Server\\\scriptsize rute REST + DB};
+  \node[box, fill=red!6, above=1.6cm of ktor] (fb) {Firebase Auth};
+
+  \draw[arr] (ui) -- node[right,font=\scriptsize]{evenimente} (vm);
+  \draw[arr, dashed] (vm.west) to[bend left=35] node[left,font=\scriptsize]{stare} (ui.west);
+  \draw[arr] (vm) -- (repo);
+  \draw[arr] (repo) -- (room);
+  \draw[arr] (repo) -- (remote);
+  \draw[arr, dashed] (room.north west) to[bend left=30] node[left,font=\scriptsize]{\texttt{Flow}} (vm.west);
+  \draw[arr] (remote) -- node[above,font=\scriptsize]{HTTPS + JWT} (ktor);
+  \draw[arr] (fb) -- node[right,font=\scriptsize]{chei publice} (ktor);
+  \draw[arr, dashed] (repo.east) -| node[pos=0.25,above,font=\scriptsize]{ID token} (fb.south);
+
+  \begin{scope}[on background layer]
+    \node[draw=black!30, dashed, rounded corners, inner sep=8pt,
+          fit=(ui)(vm)(repo)(room)(remote), label={[font=\scriptsize]above:Aplicația Android}] {};
+  \end{scope}
+\end{tikzpicture}
+\caption{Arhitectura NutriVibe. Săgețile continue reprezintă apeluri, cele punctate fluxuri reactive de date.}
+\label{fig:arhitectura}
+\end{figure}
+
+Codul aplicației este organizat pe pachete: \texttt{data/local} (entități, DAO-uri,
+\texttt{AppDatabase}), \texttt{data/remote} (contractele surselor de date și
+implementările lor), \texttt{data/repository}, \texttt{logic} (funcții pure:
+validări, calculul streak-ului, calcul nutrițional) și \texttt{ui/<ecran>} (câte un
+fișier \texttt{Screen} și unul \texttt{ViewModel} pentru fiecare ecran). Aplicația are
+șapte ecrane: autentificare, onboarding în patru pași, dashboard, listă de rețete,
+detaliu rețetă, antrenamentul zilei și profil.
+
+\paragraph{Injecția dependențelor.} Am ales injecția manuală, printr-o clasă
+\texttt{AppContainer} creată în \texttt{Application.onCreate()}. Obiectele sunt create
+leneș (\texttt{by lazy}) și trăiesc cât procesul, deci baza de date și repository-urile
+sunt instanțe unice. Față de un framework precum Hilt, soluția nu necesită procesare de
+adnotări și face explicit graful de dependențe, cu prețul unui cod de configurare scris
+manual. Fiecare ViewModel își declară dependențele în constructor și este creat
+printr-o fabrică (\texttt{viewModelFactory}) care le ia din container.
+
+Un avantaj important al acestei structuri este că repository-urile depind doar de
+interfețe (\texttt{MealRemoteDataSource}, \texttt{ProfileRemoteDataSource} etc.).
+Migrarea datelor de pe Firestore pe serverul Ktor se reduce astfel la înlocuirea
+implementării în \texttt{AppContainer}, fără nicio modificare în ViewModel-uri sau ecrane.
+
+% =====================================================================
+\section{Implementarea clientului}
+
+\subsection{MVVM și flux unidirecțional}
+\label{sec:mvvm}
+
+Fiecare ecran are o clasă de stare imutabilă (\texttt{data class} cu proprietăți
+\texttt{val}). ViewModel-ul păstrează intern un \texttt{MutableStateFlow} și expune
+în exterior doar un \texttt{StateFlow} read-only. Interfața nu poate modifica starea:
+poate doar apela funcții-eveniment ale ViewModel-ului (\texttt{onSaveMeal()},
+\texttt{onDateSelected(date)} etc.). Listing~\ref{lst:dashboard} arată cum starea
+dashboard-ului este obținută prin combinarea fluxurilor provenite din Room cu starea
+locală a ecranului.
+
+\begin{lstlisting}[caption={Construirea stării reactive în \texttt{DashboardViewModel}.},label={lst:dashboard}]
+private val selectedDate = MutableStateFlow(LocalDate.now())
+// la schimbarea zilei, observarea zilei vechi este anulata
+private val meals = selectedDate.flatMapLatest { mealRepository.observeMeals(it) }
+
+val uiState: StateFlow<DashboardUiState> = combine(
+    selectedDate, meals, profileRepository.observeProfile(), isRefreshing, mealForm
+) { date, meals, profile, refreshing, form ->
+    DashboardUiState(isLoading = false, selectedDate = date, meals = meals,
+                     profile = profile, isRefreshing = refreshing, mealForm = form)
+}.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DashboardUiState())
+\end{lstlisting}
+
+Valorile derivate (calorii consumate, procentul din obiectiv, totalul de proteine)
+sunt proprietăți calculate ale clasei de stare, nu câmpuri separate, ceea ce elimină
+riscul ca ele să fie desincronizate de lista de mese. Strategia
+\texttt{WhileSubscribed(5000)} menține fluxurile active cinci secunde după ce
+interfața nu mai observă starea, interval suficient pentru ca o rotire a ecranului să
+nu declanșeze din nou interogările.
+
+\paragraph{Evenimente one-shot.} Mesajele de tip Snackbar și comenzile de navigare nu
+fac parte din stare: ele trebuie consumate o singură dată. Le transmitem printr-un
+\texttt{Channel} expus ca \texttt{Flow}, colectat în interfață doar cât ecranul este în
+starea \texttt{STARTED} (\texttt{repeatOnLifecycle}). Astfel un eveniment nu este nici
+pierdut în timpul rotirii, nici reafișat la revenirea pe ecran.
+
+\paragraph{Ecrane pasive.} Fiecare ecran este împărțit într-o funcție \texttt{Route},
+care obține ViewModel-ul și colectează starea cu \texttt{collectAsStateWithLifecycle},
+și o funcție \texttt{Screen} care primește doar starea și lambda-uri. A doua nu are
+dependențe de Android sau de date și poate fi previzualizată direct în IDE.
+
+\subsection{Persistență locală offline-first cu Room}
+\label{sec:room}
+
+Baza de date Room~\cite{room} conține patru tabele: \texttt{meals}, \texttt{recipes},
+\texttt{workouts} și \texttt{profiles}. Interogările de citire ale DAO-urilor
+returnează \texttt{Flow<List<\ldots>>}; Room urmărește tabelele implicate și re-emite
+rezultatul la fiecare modificare, astfel încât interfața se actualizează automat după
+orice scriere, indiferent de unde provine aceasta (utilizator, sincronizare, alt ecran).
+Operațiile de scriere sunt funcții \texttt{suspend}, executate de Room pe un fir de
+fundal. Toate cele patru operații CRUD sunt disponibile (\texttt{@Upsert},
+\texttt{@Insert}, \texttt{@Update}, \texttt{@Delete}).
+
+Fiecare masă are un câmp \texttt{synced}. Algoritmul~\ref{alg:sync} descrie scrierea
+și reîmprospătarea. Scrierea este confirmată utilizatorului imediat după inserarea în
+Room; trimiterea către server este o etapă ulterioară care poate eșua fără pierdere de
+date. La următoarea reîmprospătare, înregistrările nesincronizate sunt retrimise.
+
+\begin{algorithm}[h]
+\caption{Scriere și reîmprospătare offline-first pentru jurnalul de mese}
+\label{alg:sync}
+\begin{algorithmic}[1]
+\Procedure{SaveMeal}{$m$}
+  \State \textsc{Room.upsert}($m$, synced $=$ false) \Comment{UI-ul se actualizează prin Flow}
+  \If{\textsc{Remote.save}($m$) reușește}
+    \State \textsc{Room.upsert}($m$, synced $=$ true); \Return \textsc{Synced}
+  \Else
+    \State \Return \textsc{LocalOnly} \Comment{utilizatorul este informat printr-un Snackbar}
+  \EndIf
+\EndProcedure
+\Procedure{Refresh}{$zi$}
+  \ForAll{$m \in$ \textsc{Room.unsynced}()}
+     \State încearcă \textsc{Remote.save}($m$); la succes marchează synced
+  \EndFor
+  \State $L \gets$ \textsc{Remote.getMeals}($zi$)
+  \State \textbf{tranzacție}: șterge mesele sincronizate din $zi$; inserează $L$
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+Înlocuirea datelor unei zile se face într-o tranzacție (\texttt{@Transaction}), astfel
+încât observatorii nu văd niciodată starea intermediară în care lista este goală.
+Mesele nesincronizate nu sunt șterse la reîmprospătare, deci o masă adăugată offline nu
+poate fi suprascrisă de răspunsul serverului.
+
+\subsection{Navigație type-safe}
+\label{sec:navigatie}
+
+Începând cu Navigation Compose 2.8, destinațiile pot fi tipuri Kotlin~\cite{navsafe}. În NutriVibe ele sunt adnotate cu \texttt{@Serializable}: obiecte pentru
+ecranele fără parametri și clase de date pentru cele cu parametri
+(Listing~\ref{lst:rute}). Biblioteca Navigation serializează obiectul în rută, iar
+ecranul de destinație îl reconstruiește din \texttt{SavedStateHandle} cu
+\texttt{toRoute<RecipeDetail>()}. Compilatorul verifică astfel tipul și prezența
+argumentelor, iar argumentul supraviețuiește atât rotirii, cât și reconstruirii
+procesului de către sistem.
+
+\begin{lstlisting}[caption={Rute tipizate și gestionarea stivei la autentificare.},label={lst:rute}]
+@Serializable data object Login
+@Serializable data object Dashboard
+@Serializable data class RecipeDetail(val recipeId: String)
+
+navController.navigate(Dashboard) { popUpTo<Login> { inclusive = true } }
+\end{lstlisting}
+
+Stiva este gestionată explicit: după autentificare ecranul de login este eliminat
+(\texttt{popUpTo<Login> \{ inclusive = true \}}), la deconectare stiva este golită
+complet, iar comutarea între secțiunile principale folosește
+\texttt{launchSingleTop} și \texttt{saveState}/\texttt{restoreState} pentru a evita
+duplicatele și a păstra poziția de derulare a fiecărei secțiuni. ViewModel-urile nu
+primesc niciodată \texttt{NavController}: ele emit un eveniment (de exemplu
+\texttt{NavigateToOnboarding}), iar graful de navigație decide ce înseamnă acesta.
+Parola nu mai este transmisă între ecrane: contul este creat în
+\texttt{LoginViewModel}, iar onboarding-ul lucrează cu utilizatorul deja autentificat.
+
+\subsection{Interfață adaptivă și temă}
+\label{sec:ui}
+
+Toate culorile sunt citite din tema aplicației. Pe lângă schema Material~3~\cite{m3}, am definit
+un set de culori semantice (calorii, proteine, carbohidrați, grăsimi, succes) cu
+variante distincte pentru modul luminos și cel întunecat, expus printr-un
+\texttt{CompositionLocal}. În varianta inițială culorile erau constante folosite direct
+în ecrane, ceea ce producea contraste insuficiente în modul întunecat.
+
+Interfața se adaptează la dimensiunea ferestrei: \texttt{NavigationSuiteScaffold}
+afișează bara de navigare inferioară pe telefon în portret și un \emph{navigation rail}
+lateral în landscape sau pe tabletă, listele de rețete și exerciții folosesc o grilă
+cu număr adaptiv de coloane (\texttt{GridCells.Adaptive}), iar formularele au o lățime
+maximă pentru a rămâne lizibile pe ecrane late. Fiecare listă are o stare explicită de
+încărcare și o stare goală (\emph{empty state}) cu acțiune sugerată.
+
+\subsection{Stabilitate și tratarea erorilor}
+\label{sec:stabilitate}
+
+Am urmărit patru surse de defecte identificate în varianta inițială:
+\begin{itemize}
+  \item \textbf{Pierderea stării la rotire} -- starea ecranelor, inclusiv conținutul
+        formularelor din dialoguri, se află acum în ViewModel; adresa de email de pe
+        ecranul de login este salvată suplimentar în \texttt{SavedStateHandle}.
+  \item \textbf{Erori ascunse} -- repository-urile întorc \texttt{Result} sau un
+        \texttt{SyncStatus}, iar ViewModel-ul transformă eșecurile în mesaje
+        Snackbar. Excepțiile Firebase sunt traduse în mesaje inteligibile
+        (,,Email sau parolă incorecte'', ,,Nu există conexiune la internet'').
+        Funcția ajutătoare \texttt{safeCall} nu interceptează
+        \texttt{CancellationException}, pentru a nu împiedica anularea corutinelor.
+  \item \textbf{Date invalide} -- validările sunt funcții pure în obiectul
+        \texttt{Validators}; fiecare câmp afișează eroarea sub el (\texttt{isError} și
+        \texttt{supportingText}), iar valorile numerice acceptă și virgula zecimală.
+  \item \textbf{Lipsa conexiunii} -- un \texttt{NetworkMonitor} bazat pe
+        \texttt{callbackFlow} expune starea rețelei, iar aplicația afișează o bandă
+        informativă și continuă să funcționeze cu datele din Room.
+\end{itemize}
+Operatorul \texttt{!!} a fost eliminat complet din cod, iar accesul la baza de date nu
+mai are loc pe firul principal.
+
+% =====================================================================
+\section{Logica de business: necesarul caloric}
+\label{sec:business}
+
+Metabolismul bazal se calculează cu ecuația Mifflin--St~Jeor~\cite{mifflin1990},
+unde $G$ este greutatea în kg, $H$ înălțimea în cm și $A$ vârsta în ani:
+\begin{equation}
+\mathrm{BMR} = 10\,G + 6.25\,H - 5\,A + s, \qquad
+s = \begin{cases} +5 & \text{bărbați} \\ -161 & \text{femei} \end{cases}
+\end{equation}
+Cheltuiala energetică totală este $\mathrm{TDEE} = \mathrm{BMR}\cdot\mathrm{PAL}$, cu
+$\mathrm{PAL}\in\{1.2,\ 1.375,\ 1.55,\ 1.725\}$ după nivelul de activitate, ajustată
+cu $+10\%$ pentru tipul ectomorf și $-5\%$ pentru endomorf. Ținta zilnică scade cu
+500~kcal pentru slăbire și crește cu 15\% pentru creșterea masei musculare. Caloriile
+țintă sunt apoi împărțite în macronutrienți (4~kcal/g pentru proteine și carbohidrați,
+9~kcal/g pentru grăsimi) după distribuția din Tabelul~\ref{tab:macro}.
+
+\begin{table}[h]
+\centering
+\caption{Distribuția macronutrienților în funcție de somatotip.}
+\label{tab:macro}
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Somatotip & Carbohidrați & Proteine & Grăsimi \\
+\midrule
+Ectomorf & 55\% & 25\% & 20\% \\
+Mezomorf & 40\% & 30\% & 30\% \\
+Endomorf & 25\% & 40\% & 35\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Aplicația calculează și un \emph{streak}: numărul de zile consecutive în care aportul
+caloric s-a aflat între 85\% și 115\% din țintă. Logica a fost extrasă într-o funcție
+pură (\texttt{StreakCalculator}), testată independent de interfață.
+
+% =====================================================================
+\section{Serviciul propriu Ktor}
+\label{sec:server}
+
+% TODO (Student A): completati sectiunea cu detaliile finale ale implementarii serverului.
+Serviciul backend este construit cu Ktor Server~\cite{ktor} pe motorul Netty și folosește
+plugin-urile \texttt{ContentNegotiation} (serializare JSON cu kotlinx.serialization),
+\texttt{StatusPages} (transformarea excepțiilor în răspunsuri JSON cu coduri HTTP
+corecte) și \texttt{CallLogging}. Contractul API stabilit între client și server este
+prezentat în Tabelul~\ref{tab:api}; toate rutele cer antetul
+\texttt{Authorization: Bearer <ID token Firebase>}.
+
+\begin{table}[h]
+\centering
+\caption{Contractul API dintre aplicație și serverul Ktor.}
+\label{tab:api}
+\small
+\begin{tabularx}{\textwidth}{@{}llX@{}}
+\toprule
+Metodă & Rută & Descriere \\
+\midrule
+GET / PUT & \texttt{/api/profile} & citește / salvează profilul; serverul calculează BMR, TDEE și macro-urile \\
+GET & \texttt{/api/meals?date=YYYY-MM-DD} & mesele utilizatorului dintr-o zi \\
+POST / PUT / DELETE & \texttt{/api/meals[/\{id\}]} & creare, modificare, ștergere masă \\
+GET / POST / PUT / DELETE & \texttt{/api/recipes[/\{id\}]} & CRUD rețete \\
+GET & \texttt{/api/products/\{barcode\}} & informații nutriționale pentru un cod de bare \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Autentificarea rămâne delegată Firebase Authentication. Clientul obține un ID token
+(un JWT semnat de Google), iar serverul îl verifică folosind cheile publice Google și
+emitentul specific proiectului; din token se extrage identificatorul utilizatorului,
+astfel încât fiecare cerere accesează doar datele proprietarului. Mutarea calculului
+nutrițional pe server garantează că toți clienții folosesc aceeași formulă și permite
+modificarea ei fără actualizarea aplicației.
+
+% =====================================================================
+\section{Evaluare}
+
+\paragraph{Teste unitare.} Funcțiile pure din stratul \texttt{logic} sunt acoperite de
+18 teste JUnit: validarea câmpurilor (email, parolă, intervale numerice, separator
+zecimal), calculul streak-ului (continuare, resetare după pauză, pragurile de 85\% și
+115\%) și calculul nutrițional (valoarea BMR pentru un caz cunoscut și deficitul de
+500~kcal). Toate testele trec.
+
+\paragraph{Scenarii de robustețe.} Tabelul~\ref{tab:scenarii} compară comportamentul
+variantei inițiale cu cel al variantei refactorizate în scenariile cerute de barem.
+Pe un emulator Pixel~9 (Android~16) au fost verificate manual validarea câmpurilor
+de autentificare, păstrarea erorilor și a procesului la rotirea în landscape,
+afișarea bannerului offline la activarea modului avion și tema întunecată; celelalte
+scenarii decurg din proiectare și trebuie confirmate cu un cont de test.
+% TODO: confirmați pe dispozitiv fluxul autentificare -> onboarding -> dashboard și mesele offline.
+
+\begin{table}[h]
+\centering
+\caption{Comportamentul aplicației în scenarii de robustețe.}
+\label{tab:scenarii}
+\small
+\begin{tabularx}{\textwidth}{@{}XXX@{}}
+\toprule
+Scenariu & Varianta inițială & Varianta refactorizată \\
+\midrule
+Rotirea ecranului cu formular completat & datele introduse se pierd & starea este păstrată în ViewModel \\
+Adăugarea unei mese în mod avion & scriere în cache Firestore, fără feedback & salvată în Room, mesaj ,,se va sincroniza'', retrimisă la refresh \\
+Eroare la încărcarea meselor & listă goală, fără mesaj & date locale + Snackbar explicativ \\
+Vârstă introdusă ,,abc'' & mesaj general deasupra formularului & eroare afișată sub câmpul respectiv \\
+Apăsare ,,Înapoi'' după login & revenire posibilă la login & login eliminat din stivă \\
+Mod întunecat & text verde închis pe fundal întunecat & culori semantice dedicate \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% =====================================================================
+\section{Limitări și direcții viitoare}
+\label{sec:viitor}
+
+Modelul de sincronizare tratează conflictele după regula ,,ultima scriere câștigă'',
+suficientă pentru un jurnal personal folosit de pe un singur dispozitiv. Ștergerile
+efectuate offline nu sunt încă memorate ca \emph{tombstones}, deci o masă ștearsă fără
+conexiune poate reapărea la următoarea sincronizare; soluția este o coloană de tip
+\texttt{deleted} și propagarea ștergerii la refresh. Sincronizarea se declanșează
+la deschiderea ecranelor; o extensie naturală este planificarea ei cu WorkManager,
+condiționată de existența conexiunii.
+
+Funcționalitatea avansată planificată este scanarea codului de bare al produselor cu
+CameraX și ML Kit Barcode Scanning: codul este trimis serverului Ktor, care interoghează
+baza de date deschisă OpenFoodFacts și returnează valorile nutriționale, cu care se
+precompletează dialogul de adăugare a mesei.
+
+% =====================================================================
+\section{Concluzii}
+
+Lucrarea a prezentat transformarea unei aplicații Android cu logica distribuită în
+componentele de interfață într-o aplicație cu arhitectură stratificată, flux
+unidirecțional al datelor și persistență offline-first. Cele mai importante efecte ale
+refactorizării sunt: interfața a devenit o funcție a stării și nu mai conține logică de
+business; baza de date locală a devenit sursa unică de adevăr, ceea ce face aplicația
+utilizabilă fără conexiune; iar contractele dintre straturi permit înlocuirea sursei de
+date de la distanță fără modificări în restul aplicației. Separarea funcțiilor pure de
+cod dependent de platformă a făcut posibilă testarea automată a logicii de validare și
+de calcul nutrițional.
+
+% =====================================================================
+\begin{thebibliography}{99}
+
+\bibitem{androidarch}
+Google, \emph{Guide to app architecture}, Android Developers.
+\url{https://developer.android.com/topic/architecture}
+
+\bibitem{androidoffline}
+Google, \emph{Build an offline-first app}, Android Developers.
+\url{https://developer.android.com/topic/architecture/data-layer/offline-first}
+
+\bibitem{room}
+Google, \emph{Save data in a local database using Room}, Android Developers.
+\url{https://developer.android.com/training/data-storage/room}
+
+\bibitem{navsafe}
+Google, \emph{Type safety in Kotlin DSL and Navigation Compose}, Android Developers.
+\url{https://developer.android.com/guide/navigation/design/type-safety}
+
+\bibitem{gossman2005}
+J.~Gossman, \emph{Introduction to Model/View/ViewModel pattern for building WPF apps},
+Microsoft Developer Blogs, 2005.
+
+\bibitem{flux}
+Facebook, \emph{Flux: Application architecture for building user interfaces}, 2014.
+\url{https://facebookarchive.github.io/flux/}
+
+\bibitem{localfirst}
+M.~Kleppmann, A.~Wiggins, P.~van~Hardenberg, M.~McGranaghan,
+\emph{Local-first software: you own your data, in spite of the cloud},
+Proceedings of the 2019 ACM SIGPLAN International Symposium on New Ideas, New Paradigms,
+and Reflections on Programming and Software (Onward!~2019), pp.~154--178, 2019.
+
+\bibitem{mifflin1990}
+M.~D.~Mifflin, S.~T.~St~Jeor, L.~A.~Hill, B.~J.~Scott, S.~A.~Daugherty, Y.~O.~Koh,
+\emph{A new predictive equation for resting energy expenditure in healthy individuals},
+The American Journal of Clinical Nutrition, 51(2):241--247, 1990.
+
+\bibitem{fao2004}
+FAO/WHO/UNU, \emph{Human energy requirements: report of a joint FAO/WHO/UNU expert
+consultation}, FAO Food and Nutrition Technical Report Series~1, Roma, 2004.
+
+\bibitem{ktor}
+JetBrains, \emph{Ktor documentation}. \url{https://ktor.io/docs/}
+
+\bibitem{m3}
+Google, \emph{Material Design 3}. \url{https://m3.material.io}
+
+\end{thebibliography}
+
+\end{document}
