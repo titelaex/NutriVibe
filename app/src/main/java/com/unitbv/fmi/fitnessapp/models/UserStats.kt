@@ -2,7 +2,7 @@ package com.unitbv.fmi.fitnessapp.models
 
 /**
  * Profilul utilizatorului + rezultatele calculate (BMR, TDEE, macro-uri).
- * Campurile au valori implicite pentru ca Firestore are nevoie de constructor fara argumente.
+ * Campurile au valori implicite, ca un profil partial (ex. in onboarding) sa poata fi construit usor.
  */
 data class UserStats(
     val firstName: String = "",

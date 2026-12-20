@@ -32,24 +32,26 @@ interface NutriVibeApi {
     @POST("api/meals")
     suspend fun addMeal(@Body meal: MealDto): MealDto
 
+    /** Creeaza sau inlocuieste masa cu id-ul generat in aplicatie (idempotent). */
     @PUT("api/meals/{id}")
-    suspend fun updateMeal(@Path("id") id: Long, @Body meal: MealDto): MealDto
+    suspend fun saveMeal(@Path("id") id: String, @Body meal: MealDto): MealDto
 
     @DELETE("api/meals/{id}")
-    suspend fun deleteMeal(@Path("id") id: Long): Response<Unit>
+    suspend fun deleteMeal(@Path("id") id: String): Response<Unit>
 
     @GET("api/recipes")
     suspend fun getRecipes(@Query("category") category: String? = null): List<RecipeDto>
 
     @GET("api/recipes/{id}")
-    suspend fun getRecipe(@Path("id") id: Long): RecipeDto
+    suspend fun getRecipe(@Path("id") id: String): RecipeDto
 
     @POST("api/recipes")
     suspend fun addRecipe(@Body recipe: RecipeDto): RecipeDto
 
+    /** Creeaza sau modifica reteta (doar autorul o poate modifica). */
     @PUT("api/recipes/{id}")
-    suspend fun updateRecipe(@Path("id") id: Long, @Body recipe: RecipeDto): RecipeDto
+    suspend fun saveRecipe(@Path("id") id: String, @Body recipe: RecipeDto): RecipeDto
 
     @DELETE("api/recipes/{id}")
-    suspend fun deleteRecipe(@Path("id") id: Long): Response<Unit>
+    suspend fun deleteRecipe(@Path("id") id: String): Response<Unit>
 }

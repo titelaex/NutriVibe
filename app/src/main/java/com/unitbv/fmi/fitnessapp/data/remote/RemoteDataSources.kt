@@ -7,8 +7,8 @@ import com.unitbv.fmi.fitnessapp.models.Workout
 
 /*
  * Contractele sursei de date de la distanta. Repository-urile depind DOAR de aceste interfete,
- * nu de Firestore / Retrofit. Implementarea curenta (Firestore + HttpURLConnection) poate fi
- * inlocuita cu clientul Retrofit catre serverul Ktor schimband o singura linie in AppContainer.
+ * nu de Retrofit. Implementarea (ApiDataSources.kt) se alege intr-un singur loc, in AppContainer,
+ * deci poate fi inlocuita usor (ex. cu un fake in teste).
  *
  * Toate functiile sunt suspend si arunca exceptie la eroare de retea; repository-ul decide
  * ce face cu eroarea (de obicei: pastreaza datele din Room si raporteaza eroarea catre UI).

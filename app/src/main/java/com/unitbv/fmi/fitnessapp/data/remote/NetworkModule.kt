@@ -22,23 +22,43 @@ object NetworkModule {
         explicitNulls = false
     }
 
-    private val okHttpClient: OkHttpClient by lazy {
+    private val converter by lazy { json.asConverterFactory("application/json".toMediaType()) }
+
+    /** Client fara token, pentru API-urile publice (exercitii, citate). */
+    private val publicClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .addInterceptor(AuthInterceptor(FirebaseAuth.getInstance()))
             .addInterceptor(HttpLoggingInterceptor().apply {
                 level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BASIC else HttpLoggingInterceptor.Level.NONE
             })
             .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .build()
+    }
+
+    /** Client pentru serverul nostru: acelasi client, plus token-ul Firebase pe fiecare cerere. */
+    private val okHttpClient: OkHttpClient by lazy {
+        publicClient.newBuilder()
+            .addInterceptor(AuthInterceptor(FirebaseAuth.getInstance()))
             .readTimeout(15, TimeUnit.SECONDS)
             .build()
     }
 
-    val api: NutriVibeApi by lazy {
+    private fun retrofit(baseUrl: String, client: OkHttpClient): Retrofit =
         Retrofit.Builder()
-            .baseUrl(BuildConfig.BASE_URL)
-            .client(okHttpClient)
-            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .baseUrl(baseUrl)
+            .client(client)
+            .addConverterFactory(converter)
             .build()
-            .create(NutriVibeApi::class.java)
+
+    val api: NutriVibeApi by lazy {
+        retrofit(BuildConfig.BASE_URL, okHttpClient).create(NutriVibeApi::class.java)
+    }
+
+    val exerciseApi: ExerciseApi by lazy {
+        retrofit("https://raw.githubusercontent.com/", publicClient).create(ExerciseApi::class.java)
+    }
+
+    val quoteApi: QuoteApi by lazy {
+        retrofit("https://dummyjson.com/", publicClient).create(QuoteApi::class.java)
     }
 }

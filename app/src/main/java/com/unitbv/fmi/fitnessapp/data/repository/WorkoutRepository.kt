@@ -5,6 +5,7 @@ import androidx.core.content.edit
 import com.unitbv.fmi.fitnessapp.data.local.dao.WorkoutDao
 import com.unitbv.fmi.fitnessapp.data.local.entity.toEntity
 import com.unitbv.fmi.fitnessapp.data.local.entity.toModel
+import com.unitbv.fmi.fitnessapp.data.remote.ApiWorkoutDataSource
 import com.unitbv.fmi.fitnessapp.data.remote.Quote
 import com.unitbv.fmi.fitnessapp.data.remote.WorkoutRemoteDataSource
 import com.unitbv.fmi.fitnessapp.models.Workout
@@ -30,7 +31,7 @@ class WorkoutRepository(
     }
 
     suspend fun quoteOfTheDay(): Quote = safeCall { remote.getQuoteOfTheDay() }
-        .getOrDefault(com.unitbv.fmi.fitnessapp.data.remote.HttpWorkoutDataSource.DEFAULT_QUOTE)
+        .getOrDefault(ApiWorkoutDataSource.DEFAULT_QUOTE)
 
     suspend fun setCompleted(workout: Workout, completed: Boolean) = dao.setCompleted(workout.id, completed)
 

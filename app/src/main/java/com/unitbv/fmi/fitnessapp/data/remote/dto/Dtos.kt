@@ -36,9 +36,10 @@ data class ProfileDto(
     val lastStreakDate: String = "",
 )
 
+/** id = UUID generat in aplicatie (acelasi in Room si pe server). */
 @Serializable
 data class MealDto(
-    val id: Long? = null,
+    val id: String? = null,
     val name: String,
     val grams: Int = 0,
     val calories: Int,
@@ -51,7 +52,7 @@ data class MealDto(
 
 @Serializable
 data class RecipeDto(
-    val id: Long? = null,
+    val id: String? = null,
     val authorUid: String? = null,
     val name: String,
     val calories: Int,
@@ -68,3 +69,22 @@ data class RecipeDto(
 /** Corpul trimis de server la erori (vezi StatusPages pe server). */
 @Serializable
 data class ErrorDto(val error: String)
+
+// ---- API-uri publice externe (fara token) ----
+
+/** Un exercitiu din free-exercise-db (GitHub). Restul campurilor sunt ignorate. */
+@Serializable
+data class ExerciseDto(
+    val id: String = "",
+    val name: String = "Exercise",
+    val category: String = "strength",
+    val level: String = "beginner",
+    val instructions: List<String> = emptyList(),
+)
+
+/** Raspunsul de la dummyjson.com/quotes/random. */
+@Serializable
+data class QuoteDto(
+    val quote: String = "",
+    val author: String = "",
+)
