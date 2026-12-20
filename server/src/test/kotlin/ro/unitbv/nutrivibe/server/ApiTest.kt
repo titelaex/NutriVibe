@@ -31,6 +31,7 @@ import ro.unitbv.nutrivibe.server.repository.MealRepository
 import ro.unitbv.nutrivibe.server.repository.ProfileRepository
 import ro.unitbv.nutrivibe.server.repository.RecipeRepository
 import ro.unitbv.nutrivibe.server.routes.dayBounds
+import ro.unitbv.nutrivibe.server.service.ProductService
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -51,7 +52,7 @@ class ApiTest {
                 bearer("test") { authenticate { FirebaseUser(it.token, null) } }
             }
             configureRouting(
-                Repositories(ProfileRepository(db), MealRepository(db), RecipeRepository(db)),
+                Repositories(ProfileRepository(db), MealRepository(db), RecipeRepository(db), ProductService(ProductService.createClient())),
                 authName = "test",
             )
         }
@@ -111,8 +112,31 @@ class ApiTest {
             setBody(AppJson.encodeToString(MealDto(name = "Omleta mare", calories = 450, timestamp = from + 3_600_000)))
         }
         assertEquals(HttpStatusCode.OK, updated.status)
+        val stolen = client.put("/api/meals/$id") {
+            header(HttpHeaders.Authorization, "Bearer user-b")
+            contentType(ContentType.Application.Json)
+            setBody(AppJson.encodeToString(MealDto(name = "Hack", calories = 1, timestamp = from + 3_600_000)))
+        }
+        assertEquals(HttpStatusCode.Forbidden, stolen.status)
         assertEquals(HttpStatusCode.NotFound, client.delete("/api/meals/$id") { header(HttpHeaders.Authorization, "Bearer user-b") }.status)
         assertEquals(HttpStatusCode.NoContent, client.delete("/api/meals/$id") { header(HttpHeaders.Authorization, "Bearer user-a") }.status)
+    }
+
+    @Test
+    fun `PUT cu id generat de aplicatie creeaza masa o singura data (idempotent)`() = testApplication {
+        testServer()
+        val (from, _) = dayBounds("2026-12-16", "Europe/Bucharest")
+        val clientId = UUID.randomUUID().toString()
+        repeat(2) { // aplicatia poate retrimite aceeasi masa daca prima incercare a picat
+            val response = client.put("/api/meals/$clientId") {
+                header(HttpHeaders.Authorization, "Bearer user-a")
+                contentType(ContentType.Application.Json)
+                setBody(AppJson.encodeToString(MealDto(name = "Iaurt", calories = 120, timestamp = from + 1_000)))
+            }
+            assertEquals(HttpStatusCode.OK, response.status)
+        }
+        val list = client.get("/api/meals?date=2026-12-16") { header(HttpHeaders.Authorization, "Bearer user-a") }.body<List<MealDto>>()
+        assertEquals(listOf(clientId), list.map { it.id })
     }
 
     @Test

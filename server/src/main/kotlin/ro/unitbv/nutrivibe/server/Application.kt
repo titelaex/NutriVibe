@@ -11,6 +11,7 @@ import ro.unitbv.nutrivibe.server.plugins.configureStatusPages
 import ro.unitbv.nutrivibe.server.repository.MealRepository
 import ro.unitbv.nutrivibe.server.repository.ProfileRepository
 import ro.unitbv.nutrivibe.server.repository.RecipeRepository
+import ro.unitbv.nutrivibe.server.service.ProductService
 
 /**
  * Punctul de intrare al modulului Ktor. EngineMain (din build.gradle.kts) citeste
@@ -23,6 +24,7 @@ fun Application.module() {
         profiles = ProfileRepository(database),
         meals = MealRepository(database),
         recipes = RecipeRepository(database),
+        products = ProductService(ProductService.createClient()),
     )
 
     configureSerialization()

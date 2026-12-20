@@ -5,9 +5,10 @@ import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.greaterEq
 import org.jetbrains.exposed.v1.core.less
+import org.jetbrains.exposed.v1.core.statements.UpdateBuilder
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
-import org.jetbrains.exposed.v1.jdbc.insertAndGetId
+import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 import ro.unitbv.nutrivibe.server.db.MealsTable
@@ -25,41 +26,44 @@ class MealRepository(private val db: Database) {
             .map { it.toMeal() }
     }
 
-    suspend fun create(uid: String, meal: MealDto): MealDto = dbQuery(db) {
-        val id = MealsTable.insertAndGetId {
-            it[MealsTable.uid] = uid
-            it[name] = meal.name.trim()
-            it[grams] = meal.grams
-            it[calories] = meal.calories
-            it[protein] = meal.protein
-            it[carbs] = meal.carbs
-            it[fats] = meal.fats
-            it[type] = meal.type
-            it[timestamp] = meal.timestamp
+    /** uid-ul proprietarului mesei, sau null daca masa nu exista. */
+    suspend fun ownerOf(id: String): String? = dbQuery(db) {
+        MealsTable.selectAll().where { MealsTable.id eq id }.singleOrNull()?.get(MealsTable.uid)
+    }
+
+    /**
+     * Creeaza masa daca nu exista, altfel o inlocuieste (upsert).
+     * Apelantul verifica inainte ca masa nu apartine altui utilizator.
+     */
+    suspend fun save(uid: String, id: String, meal: MealDto): MealDto = dbQuery(db) {
+        val updated = MealsTable.update({ (MealsTable.id eq id) and (MealsTable.uid eq uid) }) { it.fill(meal) }
+        if (updated == 0) {
+            MealsTable.insert {
+                it[MealsTable.id] = id
+                it[MealsTable.uid] = uid
+                it.fill(meal)
+            }
         }
-        meal.copy(id = id.value)
+        meal.copy(id = id)
     }
 
-    /** @return true daca masa exista si apartine utilizatorului. */
-    suspend fun update(uid: String, id: Long, meal: MealDto): Boolean = dbQuery(db) {
-        MealsTable.update({ (MealsTable.id eq id) and (MealsTable.uid eq uid) }) {
-            it[name] = meal.name.trim()
-            it[grams] = meal.grams
-            it[calories] = meal.calories
-            it[protein] = meal.protein
-            it[carbs] = meal.carbs
-            it[fats] = meal.fats
-            it[type] = meal.type
-            it[timestamp] = meal.timestamp
-        } > 0
-    }
-
-    suspend fun delete(uid: String, id: Long): Boolean = dbQuery(db) {
+    suspend fun delete(uid: String, id: String): Boolean = dbQuery(db) {
         MealsTable.deleteWhere { (MealsTable.id eq id) and (MealsTable.uid eq uid) } > 0
     }
 
+    private fun UpdateBuilder<*>.fill(meal: MealDto) {
+        this[MealsTable.name] = meal.name.trim()
+        this[MealsTable.grams] = meal.grams
+        this[MealsTable.calories] = meal.calories
+        this[MealsTable.protein] = meal.protein
+        this[MealsTable.carbs] = meal.carbs
+        this[MealsTable.fats] = meal.fats
+        this[MealsTable.type] = meal.type
+        this[MealsTable.timestamp] = meal.timestamp
+    }
+
     private fun ResultRow.toMeal() = MealDto(
-        id = this[MealsTable.id].value,
+        id = this[MealsTable.id],
         name = this[MealsTable.name],
         grams = this[MealsTable.grams],
         calories = this[MealsTable.calories],

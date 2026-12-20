@@ -1,7 +1,6 @@
 package ro.unitbv.nutrivibe.server.db
 
 import org.jetbrains.exposed.v1.core.Table
-import org.jetbrains.exposed.v1.core.dao.id.LongIdTable
 
 /** Profilul fiecarui utilizator. Cheia primara este uid-ul din Firebase Auth. */
 object ProfilesTable : Table("profiles") {
@@ -34,8 +33,13 @@ object ProfilesTable : Table("profiles") {
     override val primaryKey = PrimaryKey(uid)
 }
 
-/** Mesele inregistrate de utilizator. timestamp = momentul mesei in milisecunde (epoch). */
-object MealsTable : LongIdTable("meals") {
+/**
+ * Mesele inregistrate de utilizator. timestamp = momentul mesei in milisecunde (epoch).
+ * id-ul (UUID) este generat de aplicatie, ca o masa adaugata offline sa aiba acelasi id
+ * si in Room si pe server (sincronizarea devine un simplu PUT idempotent).
+ */
+object MealsTable : Table("meals") {
+    val id = varchar("id", 64)
     val uid = varchar("uid", 128).index()
     val name = varchar("name", 200)
     val grams = integer("grams")
@@ -45,10 +49,13 @@ object MealsTable : LongIdTable("meals") {
     val fats = integer("fats")
     val type = varchar("type", 40)
     val timestamp = long("timestamp")
+
+    override val primaryKey = PrimaryKey(id)
 }
 
 /** Retetele comunitatii. authorUid = cine a publicat-o; doar autorul o poate modifica/sterge. */
-object RecipesTable : LongIdTable("recipes") {
+object RecipesTable : Table("recipes") {
+    val id = varchar("id", 64)
     val authorUid = varchar("author_uid", 128)
     val name = varchar("name", 200)
     val calories = integer("calories")
@@ -60,4 +67,6 @@ object RecipesTable : LongIdTable("recipes") {
     val instructions = text("instructions")
     val difficulty = varchar("difficulty", 20)
     val prepTime = integer("prep_time")
+
+    override val primaryKey = PrimaryKey(id)
 }

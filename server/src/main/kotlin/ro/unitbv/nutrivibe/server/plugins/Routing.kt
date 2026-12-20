@@ -11,7 +11,9 @@ import kotlinx.serialization.Serializable
 import ro.unitbv.nutrivibe.server.repository.MealRepository
 import ro.unitbv.nutrivibe.server.repository.ProfileRepository
 import ro.unitbv.nutrivibe.server.repository.RecipeRepository
+import ro.unitbv.nutrivibe.server.service.ProductService
 import ro.unitbv.nutrivibe.server.routes.mealRoutes
+import ro.unitbv.nutrivibe.server.routes.productRoutes
 import ro.unitbv.nutrivibe.server.routes.profileRoutes
 import ro.unitbv.nutrivibe.server.routes.recipeRoutes
 
@@ -26,6 +28,7 @@ class Repositories(
     val profiles: ProfileRepository,
     val meals: MealRepository,
     val recipes: RecipeRepository,
+    val products: ProductService,
 )
 
 /**
@@ -52,4 +55,5 @@ fun Route.apiRoutes(repositories: Repositories) {
     profileRoutes(repositories.profiles)
     mealRoutes(repositories.meals)
     recipeRoutes(repositories.recipes)
+    productRoutes(repositories.products)
 }

@@ -36,9 +36,10 @@ data class ProfileDto(
     val lastStreakDate: String = "",
 )
 
+/** id: UUID generat de aplicatie; daca lipseste (POST), il genereaza serverul. */
 @Serializable
 data class MealDto(
-    val id: Long? = null,
+    val id: String? = null,
     val name: String,
     val grams: Int = 0,
     val calories: Int,
@@ -51,7 +52,7 @@ data class MealDto(
 
 @Serializable
 data class RecipeDto(
-    val id: Long? = null,
+    val id: String? = null,
     val authorUid: String? = null,
     val name: String,
     val calories: Int,
@@ -63,4 +64,15 @@ data class RecipeDto(
     val instructions: String = "",
     val difficulty: String = "Ușor",
     val prepTime: Int = 15,
+)
+
+/** Produs gasit dupa codul de bare (valori la 100 g). */
+@Serializable
+data class ProductDto(
+    val barcode: String,
+    val name: String,
+    val caloriesPer100g: Int,
+    val proteinPer100g: Int,
+    val carbsPer100g: Int,
+    val fatsPer100g: Int,
 )

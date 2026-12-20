@@ -10,6 +10,7 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.put
 import io.ktor.server.routing.route
 import ro.unitbv.nutrivibe.server.model.MealDto
+import ro.unitbv.nutrivibe.server.plugins.ForbiddenException
 import ro.unitbv.nutrivibe.server.plugins.NotFoundException
 import ro.unitbv.nutrivibe.server.plugins.ValidationException
 import ro.unitbv.nutrivibe.server.plugins.currentUser
@@ -19,11 +20,13 @@ import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeParseException
+import java.util.UUID
 
 /**
  * GET    /api/meals?date=2026-12-16&tz=Europe/Bucharest -> mesele din ziua respectiva
- * POST   /api/meals          -> adauga o masa (201 + masa cu id)
- * PUT    /api/meals/{id}     -> modifica o masa
+ * POST   /api/meals          -> adauga o masa, serverul genereaza id-ul (201 + masa cu id)
+ * PUT    /api/meals/{id}     -> creeaza sau inlocuieste masa cu id-ul dat (idempotent;
+ *                               aplicatia il foloseste la sincronizarea offline-first)
  * DELETE /api/meals/{id}     -> sterge o masa (204)
  */
 fun Route.mealRoutes(repository: MealRepository) {
@@ -38,17 +41,20 @@ fun Route.mealRoutes(repository: MealRepository) {
         post {
             val meal = call.receive<MealDto>()
             Validation.meal(meal)
-            call.respond(HttpStatusCode.Created, repository.create(call.currentUser.uid, meal))
+            val id = UUID.randomUUID().toString()
+            call.respond(HttpStatusCode.Created, repository.save(call.currentUser.uid, id, meal))
         }
         put("/{id}") {
-            val id = call.longParam("id")
+            val id = call.idParam()
             val meal = call.receive<MealDto>()
             Validation.meal(meal)
-            if (!repository.update(call.currentUser.uid, id, meal)) throw NotFoundException("Masa nu exista")
-            call.respond(meal.copy(id = id))
+            val uid = call.currentUser.uid
+            val owner = repository.ownerOf(id)
+            if (owner != null && owner != uid) throw ForbiddenException("Masa apartine altui utilizator")
+            call.respond(repository.save(uid, id, meal))
         }
         delete("/{id}") {
-            val id = call.longParam("id")
+            val id = call.idParam()
             if (!repository.delete(call.currentUser.uid, id)) throw NotFoundException("Masa nu exista")
             call.respond(HttpStatusCode.NoContent)
         }
