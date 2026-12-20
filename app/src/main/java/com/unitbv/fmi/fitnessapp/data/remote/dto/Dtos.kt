@@ -66,6 +66,17 @@ data class RecipeDto(
     val prepTime: Int = 15,
 )
 
+/** Produs gasit dupa codul de bare (valori nutritionale la 100 g). */
+@Serializable
+data class ProductDto(
+    val barcode: String,
+    val name: String,
+    val caloriesPer100g: Int,
+    val proteinPer100g: Int,
+    val carbsPer100g: Int,
+    val fatsPer100g: Int,
+)
+
 /** Corpul trimis de server la erori (vezi StatusPages pe server). */
 @Serializable
 data class ErrorDto(val error: String)

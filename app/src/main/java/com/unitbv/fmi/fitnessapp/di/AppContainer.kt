@@ -11,6 +11,7 @@ import com.unitbv.fmi.fitnessapp.data.remote.NetworkModule
 import com.unitbv.fmi.fitnessapp.data.repository.AuthRepository
 import com.unitbv.fmi.fitnessapp.data.repository.FirebaseAuthRepository
 import com.unitbv.fmi.fitnessapp.data.repository.MealRepository
+import com.unitbv.fmi.fitnessapp.data.repository.ProductRepository
 import com.unitbv.fmi.fitnessapp.data.repository.ProfileRepository
 import com.unitbv.fmi.fitnessapp.data.repository.RecipeRepository
 import com.unitbv.fmi.fitnessapp.data.repository.UserPreferencesRepository
@@ -49,6 +50,8 @@ class AppContainer(context: Context) {
             authRepository
         )
     }
+
+    val productRepository by lazy { ProductRepository(NetworkModule.api) }
 
     private val prefs by lazy { appContext.getSharedPreferences("fitness_prefs", Context.MODE_PRIVATE) }
 

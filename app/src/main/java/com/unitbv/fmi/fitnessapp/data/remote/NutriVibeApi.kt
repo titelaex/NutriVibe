@@ -1,6 +1,7 @@
 package com.unitbv.fmi.fitnessapp.data.remote
 
 import com.unitbv.fmi.fitnessapp.data.remote.dto.MealDto
+import com.unitbv.fmi.fitnessapp.data.remote.dto.ProductDto
 import com.unitbv.fmi.fitnessapp.data.remote.dto.ProfileDto
 import com.unitbv.fmi.fitnessapp.data.remote.dto.RecipeDto
 import retrofit2.Response
@@ -54,4 +55,8 @@ interface NutriVibeApi {
 
     @DELETE("api/recipes/{id}")
     suspend fun deleteRecipe(@Path("id") id: String): Response<Unit>
+
+    /** Valorile nutritionale ale unui produs scanat (serverul le ia de la OpenFoodFacts). */
+    @GET("api/products/{barcode}")
+    suspend fun getProduct(@Path("barcode") barcode: String): ProductDto
 }

@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.unitbv.fmi.fitnessapp.data.repository.MealRepository
+import com.unitbv.fmi.fitnessapp.data.repository.Product
+import com.unitbv.fmi.fitnessapp.data.repository.ProductRepository
 import com.unitbv.fmi.fitnessapp.data.repository.ProfileRepository
 import com.unitbv.fmi.fitnessapp.data.repository.SyncStatus
 import com.unitbv.fmi.fitnessapp.data.repository.safeCall
@@ -40,9 +42,43 @@ data class MealForm(
     val carbs: String = "",
     val fats: String = "",
     val type: String = MealType.LUNCH,
-    val errors: Map<String, String> = emptyMap()
+    val errors: Map<String, String> = emptyMap(),
+    /** produsul scanat: la schimbarea gramajului, caloriile si macro-urile se recalculeaza */
+    val product: Product? = null,
+    val isScanning: Boolean = false,
+    val isLookingUpProduct: Boolean = false,
+    val scanError: String? = null
 ) {
     val isEditing get() = editingId != null
+
+    /** Completeaza valorile din produs pentru gramajul curent (implicit 100 g). */
+    fun withProduct(product: Product): MealForm {
+        val g = grams.trim().toIntOrNull()?.takeIf { it > 0 } ?: 100
+        return copy(
+            product = product,
+            name = product.name,
+            grams = g.toString(),
+            calories = product.caloriesFor(g).toString(),
+            protein = product.proteinFor(g).toString(),
+            carbs = product.carbsFor(g).toString(),
+            fats = product.fatsFor(g).toString(),
+            isLookingUpProduct = false,
+            scanError = null
+        )
+    }
+
+    /** La modificarea gramajului unui produs scanat, recalculam restul valorilor. */
+    fun withGrams(value: String): MealForm {
+        val p = product ?: return copy(grams = value)
+        val g = value.trim().toIntOrNull() ?: return copy(grams = value)
+        return copy(
+            grams = value,
+            calories = p.caloriesFor(g).toString(),
+            protein = p.proteinFor(g).toString(),
+            carbs = p.carbsFor(g).toString(),
+            fats = p.fatsFor(g).toString()
+        )
+    }
 }
 
 data class DashboardUiState(
@@ -72,7 +108,8 @@ sealed interface DashboardEvent {
 @OptIn(ExperimentalCoroutinesApi::class)
 class DashboardViewModel(
     private val mealRepository: MealRepository,
-    private val profileRepository: ProfileRepository
+    private val profileRepository: ProfileRepository,
+    private val productRepository: ProductRepository
 ) : ViewModel() {
 
     private val selectedDate = MutableStateFlow(LocalDate.now())
@@ -143,6 +180,25 @@ class DashboardViewModel(
 
     fun onMealFormChange(transform: (MealForm) -> MealForm) =
         mealForm.update { form -> form?.let { transform(it).copy(errors = emptyMap()) } }
+
+    // ---- Scanare cod de bare (CameraX + ML Kit in UI, cautarea produsului pe serverul Ktor) ----
+
+    fun onScanClick() = mealForm.update { it?.copy(isScanning = true, scanError = null) }
+
+    fun onScanDismiss() = mealForm.update { it?.copy(isScanning = false) }
+
+    fun onBarcodeScanned(barcode: String) {
+        mealForm.update { it?.copy(isScanning = false, isLookingUpProduct = true, scanError = null) }
+        viewModelScope.launch {
+            safeCall { productRepository.getByBarcode(barcode) }
+                .onSuccess { product -> mealForm.update { it?.withProduct(product) } }
+                .onFailure { e ->
+                    mealForm.update {
+                        it?.copy(isLookingUpProduct = false, scanError = e.message ?: "Produsul nu a putut fi încărcat.")
+                    }
+                }
+        }
+    }
 
     fun onSaveMeal() {
         val form = mealForm.value ?: return
@@ -223,7 +279,7 @@ class DashboardViewModel(
         val Factory = viewModelFactory {
             initializer {
                 val c = appContainer()
-                DashboardViewModel(c.mealRepository, c.profileRepository)
+                DashboardViewModel(c.mealRepository, c.profileRepository, c.productRepository)
             }
         }
     }

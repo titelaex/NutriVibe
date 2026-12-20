@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Eco
@@ -42,7 +43,9 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -77,6 +80,7 @@ import com.unitbv.fmi.fitnessapp.ui.common.LoadingState
 import com.unitbv.fmi.fitnessapp.ui.common.ObserveAsEvents
 import com.unitbv.fmi.fitnessapp.ui.common.ValidatedTextField
 import com.unitbv.fmi.fitnessapp.ui.theme.nutriColors
+import com.unitbv.fmi.fitnessapp.ui.scanner.BarcodeScannerDialog
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
@@ -115,8 +119,15 @@ fun DashboardRoute(viewModel: DashboardViewModel = viewModel(factory = Dashboard
             form = form,
             onChange = viewModel::onMealFormChange,
             onDismiss = viewModel::onDismissMealForm,
-            onSave = viewModel::onSaveMeal
+            onSave = viewModel::onSaveMeal,
+            onScan = viewModel::onScanClick
         )
+        if (form.isScanning) {
+            BarcodeScannerDialog(
+                onDismiss = viewModel::onScanDismiss,
+                onBarcodeScanned = viewModel::onBarcodeScanned
+            )
+        }
     }
 }
 
@@ -329,15 +340,47 @@ private fun DateSelector(selected: LocalDate, dates: List<LocalDate>, onSelect: 
 }
 
 @Composable
-private fun MealDialog(form: MealForm, onChange: ((MealForm) -> MealForm) -> Unit, onDismiss: () -> Unit, onSave: () -> Unit) {
+private fun MealDialog(
+    form: MealForm,
+    onChange: ((MealForm) -> MealForm) -> Unit,
+    onDismiss: () -> Unit,
+    onSave: () -> Unit,
+    onScan: () -> Unit
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (form.isEditing) "Editează masa" else "Adaugă masă", color = MaterialTheme.colorScheme.primary) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (!form.isEditing) {
+                    // Scanare cod de bare: produsul gasit precompleteaza campurile
+                    OutlinedButton(
+                        onClick = onScan,
+                        enabled = !form.isLookingUpProduct,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (form.isLookingUpProduct) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Filled.QrCodeScanner, contentDescription = null)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (form.isLookingUpProduct) "Caut produsul..." else "Scanează cod de bare")
+                    }
+                    form.scanError?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    form.product?.let {
+                        Text(
+                            "Valori la 100 g: ${it.caloriesPer100g} kcal. Schimbă gramajul și se recalculează.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 ValidatedTextField(form.name, { v -> onChange { it.copy(name = v) } }, "Nume masă", form.errors["name"], Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ValidatedTextField(form.grams, { v -> onChange { it.copy(grams = v) } }, "Gramaj (g)", form.errors["grams"], Modifier.weight(1f), keyboardType = KeyboardType.Number)
+                    ValidatedTextField(form.grams, { v -> onChange { it.withGrams(v) } }, "Gramaj (g)", form.errors["grams"], Modifier.weight(1f), keyboardType = KeyboardType.Number)
                     ValidatedTextField(form.calories, { v -> onChange { it.copy(calories = v) } }, "Calorii", form.errors["calories"], Modifier.weight(1f), keyboardType = KeyboardType.Number)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
